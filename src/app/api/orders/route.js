@@ -3,6 +3,38 @@ import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
 
+function extractTrxId(order) {
+  for (const item of order.items || []) {
+    const raw = item?.customizationData?.trx_id;
+    if (raw != null && String(raw).trim()) {
+      return String(raw).trim();
+    }
+  }
+  if (order.notes) {
+    const match = String(order.notes).match(/TrxID:\s*([^\]\n]+)/i);
+    if (match && match[1]?.trim()) {
+      return match[1].trim();
+    }
+  }
+  return '';
+}
+
+function extractPaymentMethod(order) {
+  for (const item of order.items || []) {
+    const raw = item?.customizationData?.payment_method;
+    if (raw != null && String(raw).trim()) {
+      return String(raw).trim().toUpperCase();
+    }
+  }
+  if (order.notes) {
+    const match = String(order.notes).match(/\[Pay:\s*([^|\]]+)/i);
+    if (match && match[1]?.trim()) {
+      return match[1].trim().toUpperCase();
+    }
+  }
+  return '';
+}
+
 export function formatOrder(o) {
   return {
     id: Number(o.id),
@@ -14,6 +46,8 @@ export function formatOrder(o) {
     total_amount: o.totalAmount != null ? Number(o.totalAmount) : 0,
     status: o.status,
     payment_status: o.paymentStatus,
+    trx_id: extractTrxId(o),
+    payment_method: extractPaymentMethod(o),
     notes: o.notes || '',
     items: (o.items || []).map((it) => ({
       id: Number(it.id),
@@ -50,6 +84,7 @@ export async function GET(request) {
         { customerName: { contains: search, mode: 'insensitive' } },
         { customerEmail: { contains: search, mode: 'insensitive' } },
         { customerPhone: { contains: search, mode: 'insensitive' } },
+        { notes: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -114,8 +149,9 @@ export async function POST(request) {
 
     const courierFee = customization.courier_fee ? parseFloat(customization.courier_fee) : 60.0;
     const totalAmount = unitPrice * quantity + courierFee;
-    const trxId = customization.trx_id ? String(customization.trx_id).trim() : '';
+    const trxId = String(customization.trx_id ?? data.trx_id ?? '').trim();
     const paymentStatus = trxId && trxId.length > 4 ? 'Paid' : 'Pending';
+    const normalizedCustomization = trxId ? { ...customization, trx_id: trxId } : customization;
 
     // Generate unique order number e.g. TC-A1B2C3
     let orderNumber = `TC-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -140,7 +176,7 @@ export async function POST(request) {
             productName,
             quantity,
             unitPrice,
-            customizationData: customization,
+            customizationData: normalizedCustomization,
           },
         },
       },
