@@ -4,7 +4,7 @@ import {
   ShoppingCart, Search, Filter, Eye, CheckCircle, 
   Clock, Truck, Check, AlertCircle, X, ChevronDown, 
   MapPin, Phone, Mail, User, Radio, Trash2, Loader2,
-  Crown, Sparkles
+  Crown, Sparkles, Copy, CreditCard
 } from 'lucide-react';
 import { orderService } from '../../services/api';
 
@@ -18,8 +18,62 @@ export default function AdminOrders() {
   const [detailOrder, setDetailOrder] = useState(null);
   const [deleteConfirmOrder, setDeleteConfirmOrder] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [copiedTrxKey, setCopiedTrxKey] = useState(null);
 
   const statuses = ['All', 'Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+
+  const getOrderTrxId = (order) => {
+    if (!order) return '';
+    if (order.trx_id && String(order.trx_id).trim()) {
+      return String(order.trx_id).trim();
+    }
+    for (const item of order.items || []) {
+      const raw = item?.customization_data?.trx_id;
+      if (raw != null && String(raw).trim()) {
+        return String(raw).trim();
+      }
+    }
+    if (order.notes) {
+      const match = String(order.notes).match(/TrxID:\s*([^\]\n]+)/i);
+      if (match && match[1]?.trim()) {
+        return match[1].trim();
+      }
+    }
+    return '';
+  };
+
+  const getOrderPaymentMethod = (order) => {
+    if (!order) return '';
+    if (order.payment_method && String(order.payment_method).trim()) {
+      return String(order.payment_method).trim().toUpperCase();
+    }
+    for (const item of order.items || []) {
+      const raw = item?.customization_data?.payment_method;
+      if (raw != null && String(raw).trim()) {
+        return String(raw).trim().toUpperCase();
+      }
+    }
+    if (order.notes) {
+      const match = String(order.notes).match(/\[Pay:\s*([^|\]]+)/i);
+      if (match && match[1]?.trim()) {
+        return match[1].trim().toUpperCase();
+      }
+    }
+    return '';
+  };
+
+  const handleCopyTrxId = async (trxId, key) => {
+    if (!trxId) return;
+    try {
+      await navigator.clipboard.writeText(trxId);
+      setCopiedTrxKey(key);
+      setTimeout(() => {
+        setCopiedTrxKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch (err) {
+      console.error('Failed to copy TrxID:', err);
+    }
+  };
 
   const isVipOrder = (order) => {
     if (!order) return false;
@@ -140,6 +194,9 @@ export default function AdminOrders() {
     return true;
   });
 
+  const detailTrxId = getOrderTrxId(detailOrder);
+  const detailPaymentMethod = getOrderPaymentMethod(detailOrder);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -155,7 +212,7 @@ export default function AdminOrders() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by order #, name..."
+              placeholder="Search order #, name, TrxID..."
               className="pl-9 pr-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-cyan-400 w-48 sm:w-64"
             />
           </div>
@@ -236,7 +293,7 @@ export default function AdminOrders() {
                 <th className="py-3.5 px-6">Tier</th>
                 <th className="py-3.5 px-6">Customer</th>
                 <th className="py-3.5 px-6">Total (৳)</th>
-                <th className="py-3.5 px-6">Payment</th>
+                <th className="py-3.5 px-6">Payment &amp; TrxID</th>
                 <th className="py-3.5 px-6">Fulfillment</th>
                 <th className="py-3.5 px-6">Date</th>
                 <th className="py-3.5 px-6 text-right">Actions</th>
@@ -245,6 +302,15 @@ export default function AdminOrders() {
             <tbody className="divide-y divide-white/[0.04]">
               {displayedOrders.map((ord) => {
                 const isVip = isVipOrder(ord);
+                const trxId = getOrderTrxId(ord);
+                const paymentMethod = getOrderPaymentMethod(ord);
+                const rowCopyKey = `row-${ord.id}`;
+                const paymentBadgeClass =
+                  ord.payment_status === 'Paid'
+                    ? 'bg-emerald-500/10 text-emerald-400'
+                    : ord.payment_status === 'Failed'
+                    ? 'bg-rose-500/10 text-rose-400'
+                    : 'bg-amber-500/10 text-amber-400';
                 return (
                   <tr key={ord.id} className="hover:bg-white/[0.02] transition-colors">
                     <td className="py-4 px-6 font-mono font-bold text-cyan-400">
@@ -271,11 +337,40 @@ export default function AdminOrders() {
                       ৳{ord.total_amount}
                     </td>
                     <td className="py-4 px-6">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${
-                        ord.payment_status === 'Paid' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'
-                      }`}>
-                        {ord.payment_status}
-                      </span>
+                      <div className="flex flex-col items-start gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${paymentBadgeClass}`}>
+                            {ord.payment_status}
+                          </span>
+                          {paymentMethod && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 text-[10px] font-mono uppercase">
+                              {paymentMethod}
+                            </span>
+                          )}
+                        </div>
+                        {trxId ? (
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-mono">
+                            <span className="text-slate-500">TrxID:</span>
+                            <span className="text-cyan-300 font-semibold select-all" title={trxId}>
+                              {trxId}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyTrxId(trxId, rowCopyKey)}
+                              className="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                              title="Copy Transaction ID"
+                            >
+                              {copiedTrxKey === rowCopyKey ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] font-mono text-slate-500">No TrxID</span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-4 px-6">
                       <select
@@ -380,6 +475,60 @@ export default function AdminOrders() {
                 <MapPin className="w-4 h-4 text-cyan-400" />
                 <span>{detailOrder.shipping_address}</span>
               </div>
+            </div>
+
+            {/* Payment & Transaction ID */}
+            <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Payment &amp; Transaction Info</span>
+                </span>
+                {detailPaymentMethod && (
+                  <span className="px-2 py-0.5 rounded bg-white/[0.06] text-slate-200 font-mono text-[10px] uppercase">
+                    {detailPaymentMethod}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Transaction ID (TrxID / Sender)</span>
+                  {detailTrxId ? (
+                    <span className="font-mono font-bold text-sm text-cyan-300 select-all">
+                      {detailTrxId}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-slate-500">Not provided</span>
+                  )}
+                </div>
+                {detailTrxId && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyTrxId(detailTrxId, `detail-${detailOrder.id}`)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {copiedTrxKey === `detail-${detailOrder.id}` ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-300">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {detailOrder.notes && (
+                <div className="pt-2 border-t border-white/[0.06]">
+                  <span className="text-[10px] text-slate-400 block mb-0.5">Order Notes</span>
+                  <p className="text-[11px] text-slate-300 font-mono break-words">{detailOrder.notes}</p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3">
